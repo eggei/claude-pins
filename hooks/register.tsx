@@ -147,6 +147,126 @@ const showPin = async ($: EngineInterface, pinId: string) => {
   await $.ui.scroll({ in: LIST_PANE, to: 'start' }).catch(() => undefined)
 }
 
+const TABLE_ROW = /^\s*\|.*\|\s*$/
+const TABLE_DIVIDER = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/
+const FENCE = /^\s*(```|~~~)/
+
+type Block = { kind: 'markdown' | 'table'; text: string }
+
+const splitTables = (text: string) => {
+  const lines = text.split('\n')
+  const blocks: Block[] = []
+  let prose: string[] = []
+  let isInFence = false
+  const flushProse = () => {
+    const joined = prose.join('\n').trim()
+    if (joined) blocks.push({ kind: 'markdown', text: joined })
+    prose = []
+  }
+
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? ''
+    if (FENCE.test(line)) isInFence = !isInFence
+    if (isInFence || !TABLE_ROW.test(line) || !TABLE_DIVIDER.test(lines[index + 1] ?? '')) {
+      prose.push(line)
+      continue
+    }
+
+    let end = index + 2
+    while (end < lines.length && TABLE_ROW.test(lines[end] ?? '')) end++
+    flushProse()
+    blocks.push({ kind: 'table', text: lines.slice(index, end).join('\n') })
+    index = end - 1
+  }
+  flushProse()
+
+  return blocks
+}
+
+const MIN_COLUMN_WIDTH = 3
+
+const charCount = (text: string) => [...text].length
+
+const tableRows = (table: string) =>
+  table
+    .split('\n')
+    .filter(line => !TABLE_DIVIDER.test(line))
+    .map(line =>
+      line
+        .trim()
+        .slice(1, -1)
+        .split(/(?<!\\)\|/)
+        .map(cell =>
+          cell
+            .replace(/\\\|/g, '|')
+            .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+            .replace(/\*\*|__|`/g, '')
+            .trim(),
+        ),
+    )
+
+const wrapCell = (text: string, width: number) => {
+  const lines: string[] = []
+  let line = ''
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    let rest = word
+    while (charCount(rest) > width) {
+      if (line) lines.push(line)
+      line = ''
+      lines.push([...rest].slice(0, width).join(''))
+      rest = [...rest].slice(width).join('')
+    }
+    if (!rest) continue
+
+    const candidate = line ? `${line} ${rest}` : rest
+    if (charCount(candidate) <= width) {
+      line = candidate
+    } else {
+      lines.push(line)
+      line = rest
+    }
+  }
+  if (line || lines.length === 0) lines.push(line)
+
+  return lines
+}
+
+const drawTable = (table: string, maxWidth: number) => {
+  const rows = tableRows(table)
+  const columnCount = Math.max(...rows.map(row => row.length))
+  const widths = Array.from({ length: columnCount }, (_, column) =>
+    Math.max(MIN_COLUMN_WIDTH, ...rows.map(row => charCount(row[column] ?? ''))),
+  )
+  const available = maxWidth - (3 * columnCount + 1)
+  let total = widths.reduce((sum, width) => sum + width, 0)
+  while (total > available) {
+    const widest = Math.max(...widths)
+    if (widest <= MIN_COLUMN_WIDTH) break
+
+    widths[widths.indexOf(widest)] = widest - 1
+    total--
+  }
+
+  const rule = (left: string, middle: string, right: string) =>
+    `${left}${widths.map(width => '─'.repeat(width + 2)).join(middle)}${right}`
+  const lines = [{ text: rule('┌', '┬', '┐'), isHeader: false }]
+  rows.forEach((row, rowIndex) => {
+    const cells = widths.map((width, column) => wrapCell(row[column] ?? '', width))
+    const height = Math.max(...cells.map(cell => cell.length))
+    for (let lineIndex = 0; lineIndex < height; lineIndex++) {
+      const parts = cells.map((cell, column) => {
+        const part = cell[lineIndex] ?? ''
+
+        return part + ' '.repeat((widths[column] ?? 0) - charCount(part))
+      })
+      lines.push({ text: `│ ${parts.join(' │ ')} │`, isHeader: rowIndex === 0 })
+    }
+    lines.push({ text: rowIndex === rows.length - 1 ? rule('└', '┴', '┘') : rule('├', '┼', '┤'), isHeader: false })
+  })
+
+  return lines
+}
+
 const comparable = (line: string) => line.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 
 const findMarkdownSource = (selectedText: string, replies: string[]) => {
@@ -174,14 +294,38 @@ const findMarkdownSource = (selectedText: string, replies: string[]) => {
   return undefined
 }
 
+const openWithSystem = async ($: EngineInterface, target: string) => {
+  for (const opener of ['open', 'xdg-open']) {
+    const opened = await $.process.run([opener, target]).catch(() => undefined)
+    if (opened?.exitCode === 0) return true
+  }
+
+  return false
+}
+
 const openLink = async ($: EngineInterface, href: string) => {
   if (!/^https?:\/\//i.test(href)) return
 
-  const opened = await $.process.run(['open', href]).catch(() => undefined)
-  if (opened?.exitCode === 0) return
+  if (!(await openWithSystem($, href))) $.ui.toast(`Could not open ${href}`)
+}
 
-  const fallback = await $.process.run(['xdg-open', href]).catch(() => undefined)
-  if (fallback?.exitCode !== 0) $.ui.toast(`Could not open ${href}`)
+const fileName = (pin: Pin) => {
+  const slug = pin.title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+
+  return `${slug || 'pin'}-${pin.id}.md`
+}
+
+const openAsMarkdown = async ($: EngineInterface, pin: Pin) => {
+  const { CLAUDE_PLUGIN_DATA: dataDirectory } = await $.process.hookEnv()
+  const path = `${dataDirectory}/markdown/${fileName(pin)}`
+  const saved = await $.fs.write(path, `${pin.text}\n`, { ifVersion: 0 }).catch((error: Error) => error)
+  if (saved instanceof Error) return $.ui.toast(`Could not save ${path}: ${saved.message}`)
+
+  $.ui.toast((await openWithSystem($, path)) ? `opened ↗ ${path}` : `Saved ${path}, but could not open it`)
 }
 
 const unpinUsage = 'Usage: /unpin <number> (as listed in /pins) or /unpin all.'
@@ -211,7 +355,8 @@ export const register: Register = on => {
 
   on('ui.focus', { component: 'Pane', requestId: LIST_PANE }, async ($, e, next) => {
     const pins = await syncPins($).catch(() => [] as Pin[])
-    if (e.element && pins.some(candidate => candidate.id === e.element)) focusedPinId = e.element
+    const pinId = e.element?.replace(/^md-/, '')
+    if (pinId && pins.some(candidate => candidate.id === pinId)) focusedPinId = pinId
 
     return next(e)
   })
@@ -330,6 +475,16 @@ export const register: Register = on => {
     const viewingId = await read($, viewingAtom)
     const viewedIndex = pins.findIndex(candidate => candidate.id === viewingId)
     const viewed = pins[viewedIndex]
+    const expandButton = e.props.placement === 'full' ? undefined : (
+      <Button
+        key="expand"
+        plain
+        dimColor
+        onPress={() => $.ui.open({ id: LIST_PANE, title: 'Pins', focus: true, placement: 'full' })}
+      >
+        expand
+      </Button>
+    )
     const closeButton = (
       <Button key="close" plain dimColor hotkey="x" onPress={() => hideList($)}>
         close
@@ -374,6 +529,7 @@ export const register: Register = on => {
               >
                 unpin
               </Button>
+              {expandButton}
               {closeButton}
             </Box>
             <Text dimColor wrap="truncate-end">
@@ -386,8 +542,25 @@ export const register: Register = on => {
                 .join(' · ')}
             </Text>
           </Box>
-          <Box paddingX={1} paddingTop={1}>
-            <Markdown key="body" text={viewed.text} onLinkPress={link => void openLink($, link.href)} />
+          <Box flexDirection="column" gap={1} paddingX={1} paddingTop={1}>
+            {splitTables(viewed.text).map((block, index) => {
+              const body = (
+                <Markdown key={`body-${index}`} text={block.text} onLinkPress={link => void openLink($, link.href)} />
+              )
+              const bodyWidth = e.props.bodyColumns - 2
+              const lines = block.kind === 'table' ? drawTable(block.text, Number.POSITIVE_INFINITY) : []
+              if (lines.every(line => charCount(line.text) <= bodyWidth)) return body
+
+              return (
+                <Box key={`table-${index}`} flexDirection="column" overflowX="scroll">
+                  {drawTable(block.text, bodyWidth).map(line => (
+                    <Text bold={line.isHeader} wrap="truncate-end">
+                      {line.text}
+                    </Text>
+                  ))}
+                </Box>
+              )
+            })}
           </Box>
         </Box>
       )
@@ -432,6 +605,7 @@ export const register: Register = on => {
           </Box>
           <Box flexDirection="row" gap={2} paddingX={1} paddingTop={1}>
             {refreshButton}
+            {expandButton}
             {closeButton}
           </Box>
         </Box>
@@ -443,16 +617,25 @@ export const register: Register = on => {
         {header}
         <Box flexDirection="column" paddingX={1} paddingTop={1}>
           {pins.map((pin, index) => (
-            <Button
-              key={pin.id}
-              plain
-              hotkey={index < 9 ? String(index + 1) : undefined}
-              autoFocus={index === 0 ? true : undefined}
-              onPress={() => showPin($, pin.id)}
-            >
-              {index >= 9 ? `${index + 1}. ` : ''}
-              {pin.title}
-            </Button>
+            <Box key={`row-${pin.id}`} flexDirection="row" justifyContent="space-between" gap={1}>
+              <Box flexGrow={1} flexShrink={1} height={1} overflow="hidden">
+                <Button
+                  key={pin.id}
+                  plain
+                  hotkey={index < 9 ? String(index + 1) : undefined}
+                  autoFocus={index === 0 ? true : undefined}
+                  onPress={() => showPin($, pin.id)}
+                >
+                  {index >= 9 ? `${index + 1}. ` : ''}
+                  {pin.title}
+                </Button>
+              </Box>
+              <Box flexShrink={0}>
+                <Button key={`md-${pin.id}`} plain dimColor onPress={() => openAsMarkdown($, pin)}>
+                  .md
+                </Button>
+              </Box>
+            </Box>
           ))}
         </Box>
         <Box flexDirection="row" gap={2} paddingX={1} paddingTop={1}>
@@ -471,6 +654,7 @@ export const register: Register = on => {
             remove
           </Button>
           {refreshButton}
+          {expandButton}
           {closeButton}
         </Box>
       </Box>

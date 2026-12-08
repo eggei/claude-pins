@@ -28,12 +28,14 @@ const toasts: string[] = []
 
 const registered: { name: string; immediate?: true }[] = []
 const openPanes = new Set<string>()
+const placements: (string | undefined)[] = []
 const paneFocus = { isFocused: false, canTakeFocus: true }
 
 const engineBeneath = (on: On) => {
   toasts.length = 0
   registered.length = 0
   openPanes.clear()
+  placements.length = 0
   paneFocus.isFocused = false
   paneFocus.canTakeFocus = true
   on('command.register', (_, e) => {
@@ -43,6 +45,7 @@ const engineBeneath = (on: On) => {
   })
   on('ui.open', (_, e) => {
     openPanes.add(e.id)
+    placements.push(e.placement)
     if (e.focus && paneFocus.canTakeFocus) paneFocus.isFocused = true
 
     return { value: { isPlaced: true } }
@@ -233,7 +236,7 @@ test('a link press in a pin opens it in the browser', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
   await pane.press({ key: 'a1' })
-  await pane.press({ key: 'body', link: { href: 'https://example.com/docs' } })
+  await pane.press({ key: 'body-0', link: { href: 'https://example.com/docs' } })
   await pane.unmount()
 
   expect(opened).toEqual([['open', 'https://example.com/docs']])
@@ -373,4 +376,96 @@ test('r picks up a session renamed after pinning, and names older pins', async (
   expect(pins.map(pin => pin.sessionName)).toEqual(['Renamed', 'job name', undefined])
   expect(toasts.at(-1)).toBe('refreshed (3 saved, 2 session names updated)')
   expect(runs.map(argv => argv[0])).toEqual(['find', 'grep'])
+})
+
+const wideTable = [
+  'Before the table.',
+  '',
+  '| Name | What it does |',
+  '| --- | --- |',
+  '| `deploy` | Runs the **full** deploy checklist against production |',
+  '',
+  'After the table.',
+].join('\n')
+
+test('a table wider than the pane is redrawn to fit, its cells wrapped', async ($, on) => {
+  engineBeneath(on)
+  memoryStore(on, { pins: [{ ...storedPin, text: wideTable }] })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...LIST, props: { ...paneProps('Pins'), bodyColumns: 40 }, surface: 'terminal' })
+  await pane.press({ key: 'a1' })
+
+  expect((await pane.find({ key: 'body-0' }))?.text).toMatch(/Before the table/)
+  expect((await pane.find({ key: 'body-2' }))?.text).toMatch(/After the table/)
+  expect(await pane.find({ key: 'table-1' })).toBeDefined()
+  expect(await pane.find({ key: 'body-1' })).toBeUndefined()
+  const top = (await pane.find({ type: 'Text', text: /^┌/ }))?.text ?? ''
+  expect(top.length).toBe(38)
+  expect((await pane.find({ type: 'Text', text: /│ deploy/ }))?.text).toBe('│ deploy │ Runs the full deploy      │')
+  await pane.unmount()
+})
+
+test('a table that fits the pane draws as it is', async ($, on) => {
+  engineBeneath(on)
+  memoryStore(on, { pins: [{ ...storedPin, text: wideTable }] })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...LIST, props: { ...paneProps('Pins'), bodyColumns: 120 }, surface: 'terminal' })
+  await pane.press({ key: 'a1' })
+
+  expect(await pane.find({ key: 'table-1' })).toBeUndefined()
+  expect((await pane.find({ key: 'body-1' }))?.text).toMatch(/Runs the/)
+  await pane.unmount()
+})
+
+test('expand asks for the whole window, and a full pane hides it', async ($, on) => {
+  engineBeneath(on)
+  memoryStore(on, { pins: [storedPin] })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  placements.length = 0
+  const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
+  await pane.press({ key: 'expand' })
+  expect(placements).toEqual(['full'])
+  await pane.unmount()
+
+  const full = await $.ui.mount({ ...LIST, props: { ...paneProps('Pins'), placement: 'full' }, surface: 'terminal' })
+  expect(await full.find({ key: 'expand' })).toBeUndefined()
+  await full.unmount()
+})
+
+test('.md saves a pin as a markdown file once and opens it', async ($, on) => {
+  engineBeneath(on)
+  memoryStore(on, { pins: [storedPin] })
+  const files: Record<string, string> = {}
+  const opened: string[][] = []
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data/pins' } }))
+  on('fs.write', (_, e) => {
+    const isSet = !(e.path in files)
+    if (isSet) files[e.path] = e.text
+
+    return { value: { isSet, version: 1 } }
+  })
+  on('process.run', (_, e) => {
+    opened.push([...e.argv])
+
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
+  const path = '/data/pins/markdown/deploy-checklist-a1.md'
+
+  await pane.press({ key: 'md-a1' })
+  expect(files[path]).toBe(`${storedPin.text}\n`)
+  files[path] = 'edited in the IDE'
+  await pane.press({ key: 'md-a1' })
+  await pane.unmount()
+
+  expect(files).toEqual({ [path]: 'edited in the IDE' })
+  expect(opened).toEqual([
+    ['open', path],
+    ['open', path],
+  ])
+  expect(toasts.at(-1)).toBe(`opened ↗ ${path}`)
 })
