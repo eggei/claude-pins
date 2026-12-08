@@ -498,6 +498,7 @@ export const register: Register = on => {
         key="expand"
         plain
         dimColor
+        hotkey="e"
         onPress={() => $.ui.open({ id: LIST_PANE, title: 'Pins', focus: true, placement: 'full' })}
       >
         expand
@@ -519,7 +520,7 @@ export const register: Register = on => {
               </Text>
               <Text dimColor>#{viewedIndex + 1}</Text>
             </Box>
-            <Box flexDirection="row" gap={2}>
+            <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
               <Button key="back" plain dimColor hotkey="b" autoFocus onPress={() => showPin($, '')}>
                 back
               </Button>
@@ -624,7 +625,7 @@ export const register: Register = on => {
             <Text>⁂ nothing pinned yet</Text>
             <Text dimColor>/pin saves your selection, or the last reply.</Text>
           </Box>
-          <Box flexDirection="row" gap={2} paddingX={1} paddingTop={1}>
+          <Box flexDirection="row" flexWrap="wrap" columnGap={2} paddingX={1} paddingTop={1}>
             {refreshButton}
             {expandButton}
             {closeButton}
@@ -650,7 +651,7 @@ export const register: Register = on => {
             </Button>
           ))}
         </Box>
-        <Box flexDirection="row" gap={2} paddingX={1} paddingTop={1}>
+        <Box flexDirection="row" flexWrap="wrap" columnGap={2} paddingX={1} paddingTop={1}>
           <Text dimColor>⏎ open</Text>
           <Button
             key="remove-focused"

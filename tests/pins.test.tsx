@@ -425,6 +425,7 @@ test('expand asks for the whole window, and a full pane hides it', async ($, on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   placements.length = 0
   const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
+  expect((await pane.find({ key: 'expand' }))?.props.hotkey).toBe('e')
   await pane.press({ key: 'expand' })
   expect(placements).toEqual(['full'])
   await pane.unmount()
