@@ -366,6 +366,15 @@ const finishRename = async ($: EngineInterface, pin: Pin, value: string) => {
   if (!(await read($, viewingAtom))) await $.ui.focus({ requestId: LIST_PANE, key: pin.id }).catch(() => undefined)
 }
 
+const chatAbout = async ($: EngineInterface, pin: Pin) => {
+  const draft = (await $.prompt.read()).text
+  const filled = await $.prompt.fill({ text: `${draft.trim() ? '\n\n' : ''}${pin.text}\n\n`, mode: 'append' })
+  if (!filled.isFilled) return $.ui.toast(filled.refusal === 'dialog' ? 'Close the open dialog first.' : 'Could not reach the prompt.')
+
+  await $.ui.open({ id: LIST_PANE, title: 'Pins' })
+  $.ui.toast('added to the prompt ↙')
+}
+
 const unpinUsage = 'Usage: /unpin <number> (as listed in /pins) or /unpin all.'
 
 const quietly = async ($: EngineInterface, message: string) => {
@@ -514,7 +523,7 @@ export const register: Register = on => {
     const renameInput = (pin: Pin) => (
       <Input
         key={RENAME_INPUT}
-        label="✎ "
+        label="✎"
         value={pin.title}
         submitLabel="rename"
         autoFocus
@@ -581,6 +590,9 @@ export const register: Register = on => {
                 }}
               >
                 unpin
+              </Button>
+              <Button key="chat-viewed" plain dimColor hotkey="a" onPress={() => chatAbout($, viewed)}>
+                chat about
               </Button>
               <Button key="rename-viewed" plain dimColor hotkey="n" onPress={() => startRename($, viewed.id)}>
                 rename
@@ -706,6 +718,19 @@ export const register: Register = on => {
             }}
           >
             remove
+          </Button>
+          <Button
+            key="chat-focused"
+            plain
+            dimColor
+            hotkey="a"
+            onPress={async () => {
+              const target = pins.find(candidate => candidate.id === focusedPinId)
+              if (target) await chatAbout($, target)
+              else $.ui.toast('Move to a pin with the arrow keys first.')
+            }}
+          >
+            chat about
           </Button>
           <Button
             key="rename-focused"

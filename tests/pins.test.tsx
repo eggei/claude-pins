@@ -69,7 +69,7 @@ const engineBeneath = (on: On) => {
     return { value: undefined }
   })
   on('ui.scroll', () => ({}))
-  on('ui.focus', { plugin: '*' }, () => ({ value: {} }))
+  on('ui.focus', { plugin: '*' }, () => ({}))
 }
 
 const memoryStore = (on: On, entries: Record<string, unknown>) => {
@@ -557,5 +557,46 @@ test('n in the list renames the focused pin in place', async ($, on) => {
   await pane.input({ key: 'rename', text: 'Rollback plan' })
   expect(store.pins).toEqual([storedPin, { ...second, title: 'Rollback plan' }])
   expect((await pane.find({ key: 'b2' }))?.text).toContain('Rollback plan')
+  await pane.unmount()
+})
+
+test('a puts the pin in the prompt after any draft, and docks a full pane', async ($, on) => {
+  engineBeneath(on)
+  memoryStore(on, { pins: [storedPin] })
+  const prompt = { text: '' }
+  on('prompt.read', () => ({ value: { text: prompt.text, cursor: prompt.text.length } }))
+  on('prompt.fill', (_, e) => {
+    prompt.text = e.mode === 'append' ? prompt.text + e.text : e.text
+
+    return { isFilled: true, text: prompt.text }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  placements.length = 0
+  const full = await $.ui.mount({ ...LIST, props: { ...paneProps('Pins'), placement: 'full' }, surface: 'terminal' })
+  await full.press({ key: 'a1' })
+  expect((await full.find({ key: 'chat-viewed' }))?.props.hotkey).toBe('a')
+  await full.press({ key: 'chat-viewed' })
+  expect(prompt.text).toBe('## Deploy checklist\n\n- run migrations\n\n')
+  expect(placements).toEqual([undefined])
+  expect(toasts).toContain('added to the prompt ↙')
+  await full.unmount()
+
+  prompt.text = 'Why this order?'
+  const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
+  await pane.press({ key: 'chat-viewed' })
+  expect(prompt.text).toBe('Why this order?\n\n## Deploy checklist\n\n- run migrations\n\n')
+  await pane.unmount()
+})
+
+test('a says why when the prompt cannot take the pin', async ($, on) => {
+  engineBeneath(on)
+  memoryStore(on, { pins: [storedPin] })
+  on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
+  on('prompt.fill', () => ({ isFilled: false, text: '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
+  await pane.press({ key: 'a1' })
+  await pane.press({ key: 'chat-viewed' })
+  expect(toasts).toContain('Could not reach the prompt.')
   await pane.unmount()
 })
