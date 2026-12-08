@@ -7,7 +7,11 @@ I kept scrolling back up through long Claude Code sessions to find that one repl
 ## What it does
 
 - **Pin exactly what matters.** Drag over part of a reply and run `/pin`, or pin the whole last reply. The highlight vanishes when you type, but your selection is still remembered.
-- **Pins keep their formatting.** You get the original markdown, with code blocks, lists and clickable links, not a flat copy of the screen.
+- **Pins keep their formatting.** You get the original markdown, with code blocks, lists and clickable links, not a flat copy of the screen. A table too wide for the pane is redrawn to fit, its cells wrapped, so the columns stay lined up.
+- **As big as you need.** Drag the pane's edge to resize it, or press `e` to expand it to the whole window. Esc puts it back beside the chat.
+- **Chat about a pin.** Press `a` to put a short `[Pin: <title> #<id>]` reference at the top of the prompt, then type your question. When you send, the pin's full text goes to Claude beside your message, marked as a pinned note to read as reference, while the transcript shows only the reference. The reference finds the pin by its id, so it still works after a rename or when you bring the prompt back from history. Delete the reference before sending and the pin isn't sent.
+- **Rename pins.** Press `n` to give a pin a better title.
+- **Save a pin as a file.** Press `o` to save a pin as a markdown file and show it, selected, in Finder, Explorer or your Linux file manager.
 - **Always beside the chat.** Pins live in a side pane that opens on its own when a session starts and you have pins saved.
 - **Works across sessions.** Pin something in one session and open it from any other, in any project. Each pin shows when you saved it, which session it came from and the project folder, and session names stay current if you rename one.
 - **Never in your way.** `/pin`, `/pins` and `/unpin` run instantly, even while Claude is mid-reply, and confirm with a toast instead of adding to your thread.
@@ -29,8 +33,12 @@ Inside the Pins pane (click it, or press `ctrl+x tab` to focus it):
 | ↑ / ↓ | Move between pins |
 | Enter or `1`–`9` | Open a pin |
 | `d` | Remove the focused pin |
+| `a` | Chat about the focused pin: puts a `[Pin: <title> #<id>]` reference at the top of the prompt. The pin's text goes with your message when you send it. |
+| `n` | Rename the focused pin. Enter saves; an empty or unchanged title keeps the old one. |
+| `e` | Expand the pane to the whole window. Esc puts it back. |
+| `o` | Save the focused pin as a `.md` file in the plugin's data folder and show it in your file manager. The file is written once, so your edits to it are kept. |
 | `r` | Refresh. Picks up pins you saved in another session and updates session names if you renamed one. This also happens on `/pins` and whenever you focus the pane. |
-| `b` / `c` / `d` | In an open pin: back, copy, unpin |
+| `b` / `c` / `d` / `a` / `n` / `o` / `e` | In an open pin: back, copy, unpin, chat about, rename, open as .md, expand |
 | `x` | Close the pane. It stays closed in every session, and `/pin` won't pop it back open, until you run `/pins` again. |
 
 ## Install
