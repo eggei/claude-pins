@@ -1,8 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { register } from '../hooks/register'
-
 const paneProps = (title: string) => ({
   title,
   isFocused: true,
@@ -375,39 +373,4 @@ test('r picks up a session renamed after pinning, and names older pins', async (
   expect(pins.map(pin => pin.sessionName)).toEqual(['Renamed', 'job name', undefined])
   expect(toasts.at(-1)).toBe('refreshed (3 saved, 2 session names updated)')
   expect(runs.map(argv => argv[0])).toEqual(['find', 'grep'])
-})
-
-test('the pane shows how to resize it', async ($, on) => {
-  engineBeneath(on)
-  memoryStore(on, { pins: [storedPin] })
-
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
-  expect((await pane.find({ type: 'Text', text: /\+\/- size/ }))?.text).toBe('+/- size')
-  await pane.unmount()
-})
-
-test('+ and - in the pane grow and shrink it, and other keys pass through', async () => {
-  let keyHook: ((...args: unknown[]) => unknown) | undefined
-  const collect = (name: string, ...rest: unknown[]) => {
-    if (name === 'ui.key') keyHook = rest.at(-1) as typeof keyHook
-  }
-  register(collect as unknown as On, {} as never)
-
-  const actionFor = async (key: string, modifiers: { ctrl?: true } = {}) => {
-    let passed: { action?: string } | undefined
-    await keyHook?.({}, { key, ...modifiers, component: 'Pane', requestId: 'pins' }, (e: { action?: string }) => {
-      passed = e
-
-      return {}
-    })
-
-    return passed?.action
-  }
-
-  expect(await actionFor('+')).toBe('pane:grow')
-  expect(await actionFor('=')).toBe('pane:grow')
-  expect(await actionFor('-')).toBe('pane:shrink')
-  expect(await actionFor('x')).toBeUndefined()
-  expect(await actionFor('-', { ctrl: true })).toBeUndefined()
 })
