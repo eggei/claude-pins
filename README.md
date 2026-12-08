@@ -7,6 +7,7 @@ I kept scrolling back up through long Claude Code sessions to find that one repl
 ## What it does
 
 - **Pin exactly what matters.** Drag over part of a reply and run `/pin`, or pin the whole last reply. The highlight vanishes when you type, but your selection is still remembered.
+- **Named for you.** A pin saved without a title gets a short one written by Claude Sonnet a moment later. If Sonnet isn't available, it keeps the reply's first line. A title you type with `/pin <title>` is never changed.
 - **Pins keep their formatting.** You get the original markdown, with code blocks, lists and clickable links, not a flat copy of the screen. A table too wide for the pane is redrawn to fit, its cells wrapped, so the columns stay lined up.
 - **As big as you need.** Drag the pane's edge to resize it, or press `e` to expand it to the whole window. Esc puts it back beside the chat.
 - **Save a pin as a file.** Press `o` to save a pin as a markdown file and show it, selected, in Finder, Explorer or your Linux file manager.
@@ -14,7 +15,7 @@ I kept scrolling back up through long Claude Code sessions to find that one repl
 - **Works across sessions.** Pin something in one session and open it from any other, in any project. Each pin shows when you saved it, which session it came from and the project folder, and session names stay current if you rename one.
 - **Never in your way.** `/pin`, `/pins` and `/unpin` run instantly, even while Claude is mid-reply, and confirm with a toast instead of adding to your thread.
 - **Keyboard first.** Arrow keys to move, `1`–`9` to jump, then copy, unpin or close with one key each.
-- **Private by design.** Pins stay on your machine and the plugin makes no network requests.
+- **Private by design.** Pins stay on your machine. The only request the plugin makes is the title request, through Claude Code's own connection, for pins you save without a title.
 
 ## How I use it
 
@@ -89,7 +90,7 @@ A few things I learned the hard way:
 
 ## Privacy
 
-Your pins stay on your machine, in Claude Code's plugin storage. To show which session a pin came from, Pins reads the session titles from your local transcripts under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`). It makes no network requests. The only thing that leaves the terminal is a link you click, which opens in your browser.
+Your pins stay on your machine, in Claude Code's plugin storage. To show which session a pin came from, Pins reads the session titles from your local transcripts under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`). When you pin without a title, the pin's text (up to 8,000 characters) is sent to Claude Sonnet through Claude Code's own API connection to get a title, and counts toward your session's usage. Nothing else leaves your machine apart from a link you click, which opens in your browser.
 
 ## License
 

@@ -520,3 +520,73 @@ test('o asks the Linux file manager to select the file, else opens its folder', 
   expect(ran[0]).toContain('array:string:file:///data/my%20pins/markdown/deploy-checklist-a1.md')
   expect(ran[1]).toEqual(['xdg-open', '/data/my pins/markdown'])
 })
+
+const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+
+const pinFromReply = (on: On) => {
+  on('ui.selection', () => ({ value: undefined }))
+  on('session.messages', () => ({
+    value: [{ role: 'assistant', text: '**Step one:** run migrations, then deploy', toolUses: [] }],
+  }))
+}
+
+test('/pin asks Sonnet at medium effort for a title and swaps it in', async ($, on) => {
+  engineBeneath(on)
+  const store = memoryStore(on, {})
+  const clock = mock.clock(on, { now: 1000 })
+  pinFromReply(on)
+  const asked: { model: string; effort?: string }[] = []
+  on('model.complete', (_, e) => {
+    asked.push({ model: e.model, effort: e.effort })
+
+    return { value: { isAnswered: true, text: '"Deploy with migrations first."\n', usage } }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'pin', args: '', ...typedFrom })
+  const pins = () => store.pins as { title: string }[]
+  expect(pins()[0]?.title).toBe('Step one: run migrations, then deploy')
+
+  await clock.advance(1)
+  await clock.settle()
+  expect(asked).toEqual([{ model: 'sonnet', effort: 'medium' }])
+  expect(pins()[0]?.title).toBe('Deploy with migrations first')
+})
+
+test('/pin keeps a typed title and never asks the model', async ($, on) => {
+  engineBeneath(on)
+  const store = memoryStore(on, {})
+  const clock = mock.clock(on, { now: 1000 })
+  pinFromReply(on)
+  let calls = 0
+  on('model.complete', () => {
+    calls++
+
+    return { value: { isAnswered: true, text: 'Something else', usage } }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'pin', args: 'My deploy notes', ...typedFrom })
+  await clock.advance(1)
+  await clock.settle()
+
+  expect(calls).toBe(0)
+  expect((store.pins as { title: string }[])[0]?.title).toBe('My deploy notes')
+})
+
+test('/pin keeps the first-line title when the model is unavailable', async ($, on) => {
+  engineBeneath(on)
+  const store = memoryStore(on, {})
+  const clock = mock.clock(on, { now: 1000 })
+  pinFromReply(on)
+  on('model.complete', () => ({
+    value: { isAnswered: false, reason: 'api-error', status: 404, error: 'model_not_found', usage },
+  }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'pin', args: '', ...typedFrom })
+  await clock.advance(1)
+  await clock.settle()
+
+  expect((store.pins as { title: string }[])[0]?.title).toBe('Step one: run migrations, then deploy')
+})

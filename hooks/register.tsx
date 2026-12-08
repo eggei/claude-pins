@@ -7,6 +7,10 @@ const LIST_PANE = 'pins'
 const STORE_KEY = 'pins'
 const HIDDEN_KEY = 'paneHidden'
 const TITLE_LENGTH = 60
+const TITLE_MODEL = 'sonnet'
+const TITLE_SOURCE_LENGTH = 8000
+const TITLE_INSTRUCTIONS =
+  'You name saved notes so they are easy to find in a list. Reply with the title alone: 3 to 8 words, plain text, no quotes, no markdown, no trailing period.'
 const HEADER_BACKGROUND = 'subtle'
 const ACCENT = 'claude'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -121,6 +125,34 @@ const deriveTitle = (text: string) => {
       .find(line => line.length > 0) ?? 'Untitled'
 
   return firstLine.length > TITLE_LENGTH ? `${firstLine.slice(0, TITLE_LENGTH - 1)}…` : firstLine
+}
+
+const cleanTitle = (reply: string) => {
+  const firstLine = reply
+    .split('\n')
+    .map(line => line.replace(/^[\s#>*\-`"'“”]+|[\s*`"'“”.]+$/g, '').trim())
+    .find(line => line.length > 0)
+  if (!firstLine) return undefined
+
+  return firstLine.length > TITLE_LENGTH ? `${firstLine.slice(0, TITLE_LENGTH - 1)}…` : firstLine
+}
+
+const nameWithModel = async ($: EngineInterface, pin: Pin) => {
+  const reply = await $.model
+    .complete({
+      model: TITLE_MODEL,
+      effort: 'medium',
+      maxTokens: 64,
+      system: TITLE_INSTRUCTIONS,
+      prompt: `<note>\n${pin.text.slice(0, TITLE_SOURCE_LENGTH)}\n</note>`,
+    })
+    .catch(() => undefined)
+  const title = reply?.isAnswered ? cleanTitle(reply.text) : undefined
+  if (!title) return
+
+  await changePins($, pins =>
+    pins.map(candidate => (candidate.id === pin.id && candidate.title === pin.title ? { ...candidate, title } : candidate)),
+  )
 }
 
 const isHidden = async ($: EngineInterface) => (await $.store.get(HIDDEN_KEY)) === true
@@ -483,6 +515,7 @@ export const register: Register = on => {
     }
     const savedPins = await changePins($, pins => [pin, ...pins])
     await openList($, false)
+    if (!e.args.trim()) $.clock.after(0, () => void nameWithModel($, pin).catch(() => undefined))
 
     return quietly($, `pinned ¶ "${pin.title}" (${savedPins.length})`)
   })
