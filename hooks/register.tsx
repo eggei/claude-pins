@@ -9,6 +9,8 @@ const HIDDEN_KEY = 'paneHidden'
 const TITLE_LENGTH = 60
 const HEADER_BACKGROUND = 'subtle'
 const ACCENT = 'claude'
+const GROW_KEYS = new Set(['+', '='])
+const SHRINK_KEYS = new Set(['-'])
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 const formatDay = (timestamp: number) => {
@@ -216,6 +218,14 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('ui.key', { component: 'Pane', requestId: LIST_PANE }, async ($, e, next) => {
+    if (e.ctrl || e.meta) return next(e)
+    if (GROW_KEYS.has(e.key)) return next({ ...e, action: 'pane:grow' })
+    if (SHRINK_KEYS.has(e.key)) return next({ ...e, action: 'pane:shrink' })
+
+    return next(e)
+  })
+
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'pin',
@@ -330,6 +340,11 @@ export const register: Register = on => {
     const viewingId = await read($, viewingAtom)
     const viewedIndex = pins.findIndex(candidate => candidate.id === viewingId)
     const viewed = pins[viewedIndex]
+    const resizeHint = (
+      <Text dimColor>
+        +/- size
+      </Text>
+    )
     const closeButton = (
       <Button key="close" plain dimColor hotkey="x" onPress={() => hideList($)}>
         close
@@ -432,6 +447,7 @@ export const register: Register = on => {
           </Box>
           <Box flexDirection="row" gap={2} paddingX={1} paddingTop={1}>
             {refreshButton}
+            {resizeHint}
             {closeButton}
           </Box>
         </Box>
@@ -471,6 +487,7 @@ export const register: Register = on => {
             remove
           </Button>
           {refreshButton}
+          {resizeHint}
           {closeButton}
         </Box>
       </Box>

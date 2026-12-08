@@ -11,7 +11,7 @@ I kept scrolling back up through long Claude Code sessions to find that one repl
 - **Always beside the chat.** Pins live in a side pane that opens on its own when a session starts and you have pins saved.
 - **Works across sessions.** Pin something in one session and open it from any other, in any project. Each pin shows when you saved it, which session it came from and the project folder, and session names stay current if you rename one.
 - **Never in your way.** `/pin`, `/pins` and `/unpin` run instantly, even while Claude is mid-reply, and confirm with a toast instead of adding to your thread.
-- **Keyboard first.** Arrow keys to move, `1`–`9` to jump, then copy, unpin or close with one key each.
+- **Keyboard first.** Arrow keys to move, `1`–`9` to jump, `+` / `-` to resize, then copy, unpin or close with one key each.
 - **Private by design.** Pins stay on your machine and the plugin makes no network requests.
 
 ## How I use it
@@ -29,6 +29,7 @@ Inside the Pins pane (click it, or press `ctrl+x tab` to focus it):
 | ↑ / ↓ | Move between pins |
 | Enter or `1`–`9` | Open a pin |
 | `d` | Remove the focused pin |
+| `+` / `-` | Make the pane bigger or smaller. Claude Code remembers the size for the next session. |
 | `r` | Refresh. Picks up pins you saved in another session and updates session names if you renamed one. This also happens on `/pins` and whenever you focus the pane. |
 | `b` / `c` / `d` | In an open pin: back, copy, unpin |
 | `x` | Close the pane. It stays closed in every session, and `/pin` won't pop it back open, until you run `/pins` again. |
@@ -80,7 +81,7 @@ Plugins can't ship key bindings, so these are up to you. This is what I have in 
 A few things I learned the hard way:
 
 - Keep them out of the `Global` context. A `ctrl+x` chord there can swallow the plain `ctrl+x` that agent view uses to stop a session.
-- The `Pane` entries take over the default pane resize on those two keys. `ctrl+x left` and `ctrl+x down` still resize.
+- The `Pane` entries take over the default pane resize on those two keys. `ctrl+x left` and `ctrl+x down` still resize, and so do `+` and `-` inside the Pins pane.
 - Claude Code won't move focus out of a chat input that has text in it. If you have a draft typed, clear it first or use `ctrl+x tab`.
 
 ## Privacy
