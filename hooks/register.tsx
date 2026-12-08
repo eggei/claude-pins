@@ -294,19 +294,14 @@ const findMarkdownSource = (selectedText: string, replies: string[]) => {
   return undefined
 }
 
-const openWithSystem = async ($: EngineInterface, target: string) => {
-  for (const opener of ['open', 'xdg-open']) {
-    const opened = await $.process.run([opener, target]).catch(() => undefined)
-    if (opened?.exitCode === 0) return true
-  }
-
-  return false
-}
-
 const openLink = async ($: EngineInterface, href: string) => {
   if (!/^https?:\/\//i.test(href)) return
 
-  if (!(await openWithSystem($, href))) $.ui.toast(`Could not open ${href}`)
+  const opened = await $.process.run(['open', href]).catch(() => undefined)
+  if (opened?.exitCode === 0) return
+
+  const fallback = await $.process.run(['xdg-open', href]).catch(() => undefined)
+  if (fallback?.exitCode !== 0) $.ui.toast(`Could not open ${href}`)
 }
 
 const fileName = (pin: Pin) => {
@@ -319,13 +314,37 @@ const fileName = (pin: Pin) => {
   return `${slug || 'pin'}-${pin.id}.md`
 }
 
+const revealFile = async ($: EngineInterface, path: string) => {
+  const run = (argv: string[]) => $.process.run(argv).catch(() => undefined)
+  const { sysname } = await $.session.machine()
+
+  if (sysname === 'Darwin') return (await run(['open', '-R', path]))?.exitCode === 0
+  if (sysname === 'Windows_NT') return (await run(['explorer.exe', `/select,${path.replaceAll('/', '\\')}`])) !== undefined
+
+  const uri = `file://${path.split('/').map(encodeURIComponent).join('/')}`
+  const shown = await run([
+    'dbus-send',
+    '--session',
+    '--print-reply',
+    '--dest=org.freedesktop.FileManager1',
+    '--type=method_call',
+    '/org/freedesktop/FileManager1',
+    'org.freedesktop.FileManager1.ShowItems',
+    `array:string:${uri}`,
+    'string:',
+  ])
+  if (shown?.exitCode === 0) return true
+
+  return (await run(['xdg-open', path.slice(0, path.lastIndexOf('/'))]))?.exitCode === 0
+}
+
 const openAsMarkdown = async ($: EngineInterface, pin: Pin) => {
   const { CLAUDE_PLUGIN_DATA: dataDirectory } = await $.process.hookEnv()
   const path = `${dataDirectory}/markdown/${fileName(pin)}`
   const saved = await $.fs.write(path, `${pin.text}\n`, { ifVersion: 0 }).catch((error: Error) => error)
   if (saved instanceof Error) return $.ui.toast(`Could not save ${path}: ${saved.message}`)
 
-  $.ui.toast((await openWithSystem($, path)) ? `opened ↗ ${path}` : `Saved ${path}, but could not open it`)
+  $.ui.toast((await revealFile($, path)) ? `saved ↓ ${path}` : `Saved ${path}, but could not show it`)
 }
 
 const unpinUsage = 'Usage: /unpin <number> (as listed in /pins) or /unpin all.'
@@ -355,8 +374,7 @@ export const register: Register = on => {
 
   on('ui.focus', { component: 'Pane', requestId: LIST_PANE }, async ($, e, next) => {
     const pins = await syncPins($).catch(() => [] as Pin[])
-    const pinId = e.element?.replace(/^md-/, '')
-    if (pinId && pins.some(candidate => candidate.id === pinId)) focusedPinId = pinId
+    if (e.element && pins.some(candidate => candidate.id === e.element)) focusedPinId = e.element
 
     return next(e)
   })
@@ -529,6 +547,9 @@ export const register: Register = on => {
               >
                 unpin
               </Button>
+              <Button key="open-md" plain dimColor hotkey="o" onPress={() => openAsMarkdown($, viewed)}>
+                open as .md
+              </Button>
               {expandButton}
               {closeButton}
             </Box>
@@ -617,25 +638,16 @@ export const register: Register = on => {
         {header}
         <Box flexDirection="column" paddingX={1} paddingTop={1}>
           {pins.map((pin, index) => (
-            <Box key={`row-${pin.id}`} flexDirection="row" justifyContent="space-between" gap={1}>
-              <Box flexGrow={1} flexShrink={1} height={1} overflow="hidden">
-                <Button
-                  key={pin.id}
-                  plain
-                  hotkey={index < 9 ? String(index + 1) : undefined}
-                  autoFocus={index === 0 ? true : undefined}
-                  onPress={() => showPin($, pin.id)}
-                >
-                  {index >= 9 ? `${index + 1}. ` : ''}
-                  {pin.title}
-                </Button>
-              </Box>
-              <Box flexShrink={0}>
-                <Button key={`md-${pin.id}`} plain dimColor onPress={() => openAsMarkdown($, pin)}>
-                  .md
-                </Button>
-              </Box>
-            </Box>
+            <Button
+              key={pin.id}
+              plain
+              hotkey={index < 9 ? String(index + 1) : undefined}
+              autoFocus={index === 0 ? true : undefined}
+              onPress={() => showPin($, pin.id)}
+            >
+              {index >= 9 ? `${index + 1}. ` : ''}
+              {pin.title}
+            </Button>
           ))}
         </Box>
         <Box flexDirection="row" gap={2} paddingX={1} paddingTop={1}>
@@ -652,6 +664,19 @@ export const register: Register = on => {
             }}
           >
             remove
+          </Button>
+          <Button
+            key="open-md-focused"
+            plain
+            dimColor
+            hotkey="o"
+            onPress={async () => {
+              const target = pins.find(candidate => candidate.id === focusedPinId)
+              if (target) await openAsMarkdown($, target)
+              else $.ui.toast('Move to a pin with the arrow keys first.')
+            }}
+          >
+            open as .md
           </Button>
           {refreshButton}
           {expandButton}

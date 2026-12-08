@@ -434,12 +434,19 @@ test('expand asks for the whole window, and a full pane hides it', async ($, on)
   await full.unmount()
 })
 
-test('.md saves a pin as a markdown file once and opens it', async ($, on) => {
-  engineBeneath(on)
-  memoryStore(on, { pins: [storedPin] })
+const machine = (sysname: string) => ({
+  sysname,
+  release: '1',
+  machine: 'arm64',
+  packageManagers: [],
+  runtimes: [],
+})
+
+const markdownSetup = (on: On, sysname: string, failing: string[] = []) => {
   const files: Record<string, string> = {}
-  const opened: string[][] = []
-  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data/pins' } }))
+  const ran: string[][] = []
+  on('session.machine', () => ({ value: machine(sysname) }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data/my pins' } }))
   on('fs.write', (_, e) => {
     const isSet = !(e.path in files)
     if (isSet) files[e.path] = e.text
@@ -447,25 +454,68 @@ test('.md saves a pin as a markdown file once and opens it', async ($, on) => {
     return { value: { isSet, version: 1 } }
   })
   on('process.run', (_, e) => {
-    opened.push([...e.argv])
+    ran.push([...e.argv])
+    const exitCode = failing.includes(e.argv[0] ?? '') ? 1 : 0
 
-    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    return { value: { exitCode, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
+
+  return { files, ran }
+}
+
+const path = '/data/my pins/markdown/deploy-checklist-a1.md'
+
+test('o saves a pin as a .md file once and shows it in Finder', async ($, on) => {
+  engineBeneath(on)
+  memoryStore(on, { pins: [storedPin] })
+  const { files, ran } = markdownSetup(on, 'Darwin')
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
-  const path = '/data/pins/markdown/deploy-checklist-a1.md'
+  await pane.press({ key: 'a1' })
+  expect((await pane.find({ key: 'open-md' }))?.text).toMatch(/open as \.md/)
 
-  await pane.press({ key: 'md-a1' })
+  await pane.press({ key: 'open-md' })
   expect(files[path]).toBe(`${storedPin.text}\n`)
   files[path] = 'edited in the IDE'
-  await pane.press({ key: 'md-a1' })
+  await pane.press({ key: 'open-md' })
   await pane.unmount()
 
   expect(files).toEqual({ [path]: 'edited in the IDE' })
-  expect(opened).toEqual([
-    ['open', path],
-    ['open', path],
+  expect(ran).toEqual([
+    ['open', '-R', path],
+    ['open', '-R', path],
   ])
-  expect(toasts.at(-1)).toBe(`opened ↗ ${path}`)
+  expect(toasts.at(-1)).toBe(`saved ↓ ${path}`)
+})
+
+test('o selects the file in Explorer on Windows', async ($, on) => {
+  engineBeneath(on)
+  memoryStore(on, { pins: [storedPin] })
+  const { ran } = markdownSetup(on, 'Windows_NT', ['explorer.exe'])
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
+  await pane.press({ key: 'a1' })
+  await pane.press({ key: 'open-md' })
+  await pane.unmount()
+
+  expect(ran).toEqual([['explorer.exe', '/select,\\data\\my pins\\markdown\\deploy-checklist-a1.md']])
+  expect(toasts.at(-1)).toBe(`saved ↓ ${path}`)
+})
+
+test('o asks the Linux file manager to select the file, else opens its folder', async ($, on) => {
+  engineBeneath(on)
+  memoryStore(on, { pins: [storedPin] })
+  const { ran } = markdownSetup(on, 'Linux', ['dbus-send'])
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
+  await pane.press({ key: 'a1' })
+  await pane.press({ key: 'open-md' })
+  await pane.unmount()
+
+  expect(ran.map(argv => argv[0])).toEqual(['dbus-send', 'xdg-open'])
+  expect(ran[0]).toContain('array:string:file:///data/my%20pins/markdown/deploy-checklist-a1.md')
+  expect(ran[1]).toEqual(['xdg-open', '/data/my pins/markdown'])
 })
