@@ -14,6 +14,7 @@ declare module 'claude-code' {
     pins: {
       pins: Shaped<Pin[]>
       viewing: string
+      renaming: string
     }
   }
 }

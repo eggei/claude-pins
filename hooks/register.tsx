@@ -75,6 +75,7 @@ const findSessionNames = async ($: EngineInterface, sessionIds: readonly string[
 
 const pinsAtom = atom({ plugin: 'pins', key: 'pins' } as const, [], { shape: 'pins-1' })
 const viewingAtom = atom({ plugin: 'pins', key: 'viewing' } as const, '')
+const renamingAtom = atom({ plugin: 'pins', key: 'renaming' } as const, '')
 
 const loadStoredPins = async ($: EngineInterface): Promise<Pin[]> => {
   const stored = await $.store.get(STORE_KEY)
@@ -143,6 +144,7 @@ const hideList = async ($: EngineInterface) => {
 }
 
 const showPin = async ($: EngineInterface, pinId: string) => {
+  await update($, renamingAtom, () => '')
   await update($, viewingAtom, () => pinId)
   await $.ui.scroll({ in: LIST_PANE, to: 'start' }).catch(() => undefined)
 }
@@ -347,6 +349,23 @@ const openAsMarkdown = async ($: EngineInterface, pin: Pin) => {
   $.ui.toast((await revealFile($, path)) ? `saved ↓ ${path}` : `Saved ${path}, but could not show it`)
 }
 
+const RENAME_INPUT = 'rename'
+
+const startRename = async ($: EngineInterface, pinId: string) => {
+  await update($, renamingAtom, () => pinId)
+  await $.ui.focus({ requestId: LIST_PANE, key: RENAME_INPUT }).catch(() => undefined)
+}
+
+const finishRename = async ($: EngineInterface, pin: Pin, value: string) => {
+  const title = value.replace(/\s+/g, ' ').trim().slice(0, TITLE_LENGTH)
+  await update($, renamingAtom, () => '')
+  if (title && title !== pin.title) {
+    await changePins($, pins => pins.map(candidate => (candidate.id === pin.id ? { ...candidate, title } : candidate)))
+    $.ui.toast(`renamed ✎ "${title}"`)
+  }
+  if (!(await read($, viewingAtom))) await $.ui.focus({ requestId: LIST_PANE, key: pin.id }).catch(() => undefined)
+}
+
 const unpinUsage = 'Usage: /unpin <number> (as listed in /pins) or /unpin all.'
 
 const quietly = async ($: EngineInterface, message: string) => {
@@ -488,9 +507,20 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: LIST_PANE }, async ($, e) => {
-    const { Box, Text, Button, Markdown } = $.ui.resolve(e)
+    const { Box, Text, Button, Markdown, Input } = $.ui.resolve(e)
     const pins = await read($, pinsAtom)
     const viewingId = await read($, viewingAtom)
+    const renamingId = await read($, renamingAtom)
+    const renameInput = (pin: Pin) => (
+      <Input
+        key={RENAME_INPUT}
+        label="✎ "
+        value={pin.title}
+        submitLabel="rename"
+        autoFocus
+        onSubmit={value => void finishRename($, pin, value)}
+      />
+    )
     const viewedIndex = pins.findIndex(candidate => candidate.id === viewingId)
     const viewed = pins[viewedIndex]
     const expandButton = e.props.placement === 'full' ? undefined : (
@@ -514,12 +544,16 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column">
           <Box flexDirection="column" backgroundColor={HEADER_BACKGROUND} paddingX={1}>
-            <Box flexDirection="row" justifyContent="space-between" gap={1}>
-              <Text bold color={ACCENT} wrap="truncate-end">
-                ¶ {viewed.title}
-              </Text>
-              <Text dimColor>#{viewedIndex + 1}</Text>
-            </Box>
+            {renamingId === viewed.id ? (
+              renameInput(viewed)
+            ) : (
+              <Box flexDirection="row" justifyContent="space-between" gap={1}>
+                <Text bold color={ACCENT} wrap="truncate-end">
+                  ¶ {viewed.title}
+                </Text>
+                <Text dimColor>#{viewedIndex + 1}</Text>
+              </Box>
+            )}
             <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
               <Button key="back" plain dimColor hotkey="b" autoFocus onPress={() => showPin($, '')}>
                 back
@@ -547,6 +581,9 @@ export const register: Register = on => {
                 }}
               >
                 unpin
+              </Button>
+              <Button key="rename-viewed" plain dimColor hotkey="n" onPress={() => startRename($, viewed.id)}>
+                rename
               </Button>
               <Button key="open-md" plain dimColor hotkey="o" onPress={() => openAsMarkdown($, viewed)}>
                 open as .md
@@ -638,18 +675,22 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {header}
         <Box flexDirection="column" paddingX={1} paddingTop={1}>
-          {pins.map((pin, index) => (
-            <Button
-              key={pin.id}
-              plain
-              hotkey={index < 9 ? String(index + 1) : undefined}
-              autoFocus={index === 0 ? true : undefined}
-              onPress={() => showPin($, pin.id)}
-            >
-              {index >= 9 ? `${index + 1}. ` : ''}
-              {pin.title}
-            </Button>
-          ))}
+          {pins.map((pin, index) =>
+            pin.id === renamingId ? (
+              renameInput(pin)
+            ) : (
+              <Button
+                key={pin.id}
+                plain
+                hotkey={index < 9 ? String(index + 1) : undefined}
+                autoFocus={index === 0 ? true : undefined}
+                onPress={() => showPin($, pin.id)}
+              >
+                {index >= 9 ? `${index + 1}. ` : ''}
+                {pin.title}
+              </Button>
+            ),
+          )}
         </Box>
         <Box flexDirection="row" flexWrap="wrap" columnGap={2} paddingX={1} paddingTop={1}>
           <Text dimColor>⏎ open</Text>
@@ -665,6 +706,19 @@ export const register: Register = on => {
             }}
           >
             remove
+          </Button>
+          <Button
+            key="rename-focused"
+            plain
+            dimColor
+            hotkey="n"
+            onPress={async () => {
+              const target = pins.find(candidate => candidate.id === focusedPinId)
+              if (target) await startRename($, target.id)
+              else $.ui.toast('Move to a pin with the arrow keys first.')
+            }}
+          >
+            rename
           </Button>
           <Button
             key="open-md-focused"

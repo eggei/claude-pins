@@ -69,7 +69,7 @@ const engineBeneath = (on: On) => {
     return { value: undefined }
   })
   on('ui.scroll', () => ({}))
-  on('ui.focus', () => ({}))
+  on('ui.focus', { plugin: '*' }, () => ({ value: {} }))
 }
 
 const memoryStore = (on: On, entries: Record<string, unknown>) => {
@@ -519,4 +519,43 @@ test('o asks the Linux file manager to select the file, else opens its folder', 
   expect(ran.map(argv => argv[0])).toEqual(['dbus-send', 'xdg-open'])
   expect(ran[0]).toContain('array:string:file:///data/my%20pins/markdown/deploy-checklist-a1.md')
   expect(ran[1]).toEqual(['xdg-open', '/data/my pins/markdown'])
+})
+
+test('n renames an open pin, and a blank or unchanged title keeps it', async ($, on) => {
+  engineBeneath(on)
+  const store = memoryStore(on, { pins: [storedPin] })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
+  await pane.press({ key: 'a1' })
+  expect((await pane.find({ key: 'rename-viewed' }))?.props.hotkey).toBe('n')
+  await pane.press({ key: 'rename-viewed' })
+  expect((await pane.find({ key: 'rename' }))?.props.value).toBe('Deploy checklist')
+  await pane.input({ key: 'rename', text: '   ' })
+  expect(await pane.find({ key: 'rename' })).toBeUndefined()
+  expect((store.pins as { title: string }[])[0]?.title).toBe('Deploy checklist')
+
+  await pane.press({ key: 'rename-viewed' })
+  await pane.input({ key: 'rename', text: '  Release   steps ' })
+  expect((store.pins as { title: string }[])[0]?.title).toBe('Release steps')
+  expect(toasts).toContain('renamed ✎ "Release steps"')
+  expect(await pane.find({ type: 'Text', text: /Release steps/ })).toBeDefined()
+  await pane.unmount()
+})
+
+test('n in the list renames the focused pin in place', async ($, on) => {
+  engineBeneath(on)
+  const second = { ...storedPin, id: 'b2', title: 'Second' }
+  const store = memoryStore(on, { pins: [storedPin, second] })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
+  await pane.press({ key: 'rename-focused' })
+  expect(toasts).toContain('Move to a pin with the arrow keys first.')
+
+  await $.ui.focus({ component: 'Pane', requestId: 'pins', plugin: 'pins', element: 'b2', origin: { kind: 'person' } })
+  await pane.press({ key: 'rename-focused' })
+  expect(await pane.find({ key: 'b2' })).toBeUndefined()
+  await pane.input({ key: 'rename', text: 'Rollback plan' })
+  expect(store.pins).toEqual([storedPin, { ...second, title: 'Rollback plan' }])
+  expect((await pane.find({ key: 'b2' }))?.text).toContain('Rollback plan')
+  await pane.unmount()
 })
