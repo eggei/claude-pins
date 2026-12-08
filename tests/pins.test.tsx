@@ -560,13 +560,15 @@ test('n in the list renames the focused pin in place', async ($, on) => {
   await pane.unmount()
 })
 
-test('a puts the pin in the prompt after any draft, and docks a full pane', async ($, on) => {
+test('a puts a pin reference at the top of the prompt, and docks a full pane', async ($, on) => {
   engineBeneath(on)
   memoryStore(on, { pins: [storedPin] })
   const prompt = { text: '' }
+  const fills: { decorations?: { start: number; end: number }[] }[] = []
   on('prompt.read', () => ({ value: { text: prompt.text, cursor: prompt.text.length } }))
   on('prompt.fill', (_, e) => {
-    prompt.text = e.mode === 'append' ? prompt.text + e.text : e.text
+    prompt.text = e.text
+    fills.push({ decorations: e.decorations?.map(({ start, end }) => ({ start, end })) })
 
     return { isFilled: true, text: prompt.text }
   })
@@ -576,16 +578,43 @@ test('a puts the pin in the prompt after any draft, and docks a full pane', asyn
   await full.press({ key: 'a1' })
   expect((await full.find({ key: 'chat-viewed' }))?.props.hotkey).toBe('a')
   await full.press({ key: 'chat-viewed' })
-  expect(prompt.text).toBe('## Deploy checklist\n\n- run migrations\n\n')
+  expect(prompt.text).toBe('[Pin: Deploy checklist] ')
+  expect(fills[0]?.decorations).toEqual([{ start: 0, end: 23 }])
   expect(placements).toEqual([undefined])
-  expect(toasts).toContain('added to the prompt ↙')
   await full.unmount()
 
   prompt.text = 'Why this order?'
   const pane = await $.ui.mount({ ...LIST, surface: 'terminal' })
   await pane.press({ key: 'chat-viewed' })
-  expect(prompt.text).toBe('Why this order?\n\n## Deploy checklist\n\n- run migrations\n\n')
+  expect(prompt.text).toBe('[Pin: Deploy checklist] Why this order?')
+  await pane.press({ key: 'chat-viewed' })
+  expect(prompt.text).toBe('[Pin: Deploy checklist] Why this order?')
   await pane.unmount()
+})
+
+test('a referenced pin reaches the model as context beside the prompt', async ($, on) => {
+  engineBeneath(on)
+  const second = { ...storedPin, id: 'b2', title: 'Rollback [draft]', text: 'Revert the tag.' }
+  memoryStore(on, { pins: [storedPin, second] })
+  const submitted: { text: string; context?: readonly string[] }[] = []
+  on('prompt.submit', (_, e) => {
+    submitted.push({ text: e.text, context: e.context })
+
+    return { text: e.text }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const typed = { wait: false, origin: { kind: 'composer' } } as const
+  await $.prompt.submit({ ...typed, text: '[Pin: Deploy checklist] [Pin: Rollback (draft)] Why this order?' })
+  await $.prompt.submit({ ...typed, text: 'No pins here' })
+  await $.prompt.submit({ ...typed, text: '[Pin: Deleted long ago] still fine' })
+
+  expect(submitted[0]?.text).toBe('[Pin: Deploy checklist] [Pin: Rollback (draft)] Why this order?')
+  expect(submitted[0]?.context).toEqual([
+    'From the pinned notes: the prompt refers to this note as [Pin: Deploy checklist]. Read it as reference material and answer the prompt itself.\n<pinned-note title="Deploy checklist">\n## Deploy checklist\n\n- run migrations\n</pinned-note>',
+    'From the pinned notes: the prompt refers to this note as [Pin: Rollback (draft)]. Read it as reference material and answer the prompt itself.\n<pinned-note title="Rollback (draft)">\nRevert the tag.\n</pinned-note>',
+  ])
+  expect(submitted[1]?.context).toBeUndefined()
+  expect(submitted[2]?.context).toBeUndefined()
 })
 
 test('a says why when the prompt cannot take the pin', async ($, on) => {

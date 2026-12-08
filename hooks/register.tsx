@@ -366,13 +366,36 @@ const finishRename = async ($: EngineInterface, pin: Pin, value: string) => {
   if (!(await read($, viewingAtom))) await $.ui.focus({ requestId: LIST_PANE, key: pin.id }).catch(() => undefined)
 }
 
+const PIN_REFERENCE = /\[Pin: ([^\]\n]+)\]/g
+
+const referenceTitle = (pin: Pin) => pin.title.replace(/\s+/g, ' ').replace(/\[/g, '(').replace(/\]/g, ')').trim()
+
+const pinReference = (pin: Pin) => `[Pin: ${referenceTitle(pin)}]`
+
+const referenceDecorations = (text: string) =>
+  [...text.matchAll(PIN_REFERENCE)].map(match => ({
+    start: match.index,
+    end: match.index + match[0].length,
+    color: ACCENT,
+  }))
+
+const pinContext = (pin: Pin) =>
+  [
+    `From the pinned notes: the prompt refers to this note as ${pinReference(pin)}. Read it as reference material and answer the prompt itself.`,
+    `<pinned-note title="${referenceTitle(pin).replace(/"/g, "'")}">`,
+    pin.text,
+    '</pinned-note>',
+  ].join('\n')
+
 const chatAbout = async ($: EngineInterface, pin: Pin) => {
   const draft = (await $.prompt.read()).text
-  const filled = await $.prompt.fill({ text: `${draft.trim() ? '\n\n' : ''}${pin.text}\n\n`, mode: 'append' })
+  const reference = pinReference(pin)
+  const text = draft.includes(reference) ? draft : `${reference} ${draft.trimStart()}`
+  const filled = await $.prompt.fill({ text, decorations: referenceDecorations(text), cursor: text.length })
   if (!filled.isFilled) return $.ui.toast(filled.refusal === 'dialog' ? 'Close the open dialog first.' : 'Could not reach the prompt.')
 
   await $.ui.open({ id: LIST_PANE, title: 'Pins' })
-  $.ui.toast('added to the prompt ↙')
+  $.ui.toast('added to the prompt ↙ the pin goes with your message')
 }
 
 const unpinUsage = 'Usage: /unpin <number> (as listed in /pins) or /unpin all.'
@@ -447,6 +470,24 @@ export const register: Register = on => {
     if (listPane && !isFocused) return quietly($, 'Clear the input to jump into Pins, or press ctrl+x tab')
 
     return {}
+  })
+
+  on('prompt.edit', async ($, e, next) => {
+    const edited = await next(e)
+    const decorations = referenceDecorations(edited.text)
+    if (decorations.length === 0) return edited
+
+    return { ...edited, decorations: [...(edited.decorations ?? []), ...decorations] }
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    const titles = new Set([...e.text.matchAll(PIN_REFERENCE)].map(match => match[1]?.trim()))
+    if (e.command || titles.size === 0) return next(e)
+
+    const referenced = (await loadStoredPins($)).filter(pin => titles.delete(referenceTitle(pin)))
+    if (referenced.length === 0) return next(e)
+
+    return next({ ...e, context: [...(e.context ?? []), ...referenced.map(pinContext)] })
   })
 
   on('ui.close', async ($, e, next) => {
